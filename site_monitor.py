@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Watch www.qipu.org from outside: pages, data, the assistant, the alert links, tiles, the data site,
 DNS, certificates and the server's own numbers. Push to a phone (ntfy) and mail (Resend) when
-something breaks, once, then when it is fixed; a short summary once a day.
+something breaks, once, then when it is fixed. The phone also gets reminders, warnings and a short
+summary once a day; the mail gets that summary on Mondays only (02/12/2026: a daily "all good" or
+"warn" mail was noise).
 
 Runs on GitHub's runners (ops/monitor/workflow.yml), never on the site's server or the work machine,
 so it still speaks when either is down. Standard library only; read-only and polite: about 25
@@ -23,7 +25,7 @@ Settings (environment; secrets come from GitHub secrets, never from the repo):
   DNS_EXPECT            name=value,... each name must resolve to (or through) value, e.g.
                         www.qipu.org=<server address>   (unset: the names must just resolve)
   NTFY_TOPIC, NTFY_SERVER [https://ntfy.sh], NTFY_TOKEN   push to the phone
-  RESEND_API_KEY, MAIL_TO, MAIL_FROM                      mail on breakage, recovery, summary
+  RESEND_API_KEY, MAIL_TO, MAIL_FROM                      mail on breakage and recovery, summary on Mondays
   HEARTBEAT_URL         pinged at the end of every run (healthchecks.io: tells you if this stops)
   STATE_FILE            what the last runs saw                           [monitor-state.json]
   REMIND_HOURS          repeat a still-broken alert after this long      [6]
@@ -550,8 +552,9 @@ def summary(state: dict, results: list[Result], now: float, server: dict | None)
         if any(k in r.name for k in ("tls ", "ask answers", "alert links")):
             lines.append(f"{r.name}: {r.detail}")
     worst = FAIL if failing else WARN if warning else OK
-    return {"kind": "summary", "priority": 3 if worst != OK else 2, "tags": ["bar_chart"],
-            "title": f"qipu.org daily: {'all good' if worst == OK else worst}", "lines": lines}
+    weekly = datetime.fromtimestamp(now, timezone.utc).weekday() == 0   # Monday: the one summary that is mailed
+    return {"kind": "summary", "priority": 3 if worst != OK else 2, "tags": ["bar_chart"], "mail": weekly,
+            "title": f"qipu.org {'weekly' if weekly else 'daily'}: {'all good' if worst == OK else worst}", "lines": lines}
 
 
 # ── telling ─────────────────────────────────────────────────────────────────────────────────
@@ -570,7 +573,10 @@ def notify(msg: dict, env: dict, run_url: str) -> list[str]:
         r = fetch(env.get("NTFY_SERVER") or "https://ntfy.sh", method="POST", body=json.dumps(payload).encode(), headers=headers)
         if r.status != 200:
             errors.append(f"ntfy: HTTP {r.status or r.error}")
-    if env.get("RESEND_API_KEY") and env.get("MAIL_TO") and msg["kind"] in ("down", "still", "recovered", "summary"):
+    # Mail: one when a check breaks, one when it is fixed, and the Monday summary. Reminders ("still"),
+    # warnings and the other days' summaries go to the phone only.
+    mail_it = msg["kind"] in ("down", "recovered") or (msg["kind"] == "summary" and msg.get("mail"))
+    if env.get("RESEND_API_KEY") and env.get("MAIL_TO") and mail_it:
         mail = {"from": env.get("MAIL_FROM") or "Qipu monitor <onboarding@resend.dev>",
                 "to": [a.strip() for a in env["MAIL_TO"].split(",")], "subject": msg["title"],
                 "text": text + (f"\n\nRun: {run_url}" if run_url else "")}

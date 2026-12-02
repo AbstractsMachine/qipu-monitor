@@ -260,5 +260,32 @@ class Notify(unittest.TestCase):
         self.assertEqual(sent["headers"]["Authorization"], "Bearer tok")
 
 
+    def _mailed(self, msg):
+        sent = []
+
+        def fake(url, **kw):
+            sent.append(url)
+            return m.Response(200, {}, b"{}", 1)
+
+        orig, m.fetch = m.fetch, fake
+        try:
+            m.notify(msg, {"RESEND_API_KEY": "k", "MAIL_TO": "a@b.c"}, "")
+        finally:
+            m.fetch = orig
+        return any("resend" in u for u in sent)
+
+    def test_mail_only_on_break_recovery_and_monday_summary(self):
+        base = {"title": "t", "lines": ["x"], "priority": 3, "tags": []}
+        self.assertTrue(self._mailed({**base, "kind": "down"}))
+        self.assertTrue(self._mailed({**base, "kind": "recovered"}))
+        self.assertFalse(self._mailed({**base, "kind": "still"}))
+        self.assertFalse(self._mailed({**base, "kind": "warn"}))
+        tuesday = m.summary({"history": []}, [res("a", WARN)], now=1764547200 + 86400, server=None)   # 2025-12-02
+        monday = m.summary({"history": []}, [res("a", WARN)], now=1764547200, server=None)            # 2025-12-01
+        self.assertFalse(self._mailed(tuesday))
+        self.assertTrue(self._mailed(monday))
+        self.assertTrue(monday["title"].startswith("qipu.org weekly"))
+
+
 if __name__ == "__main__":
     unittest.main()

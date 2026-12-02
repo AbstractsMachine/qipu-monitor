@@ -1,7 +1,7 @@
 name: Site monitor
 # Watches www.qipu.org from GitHub's runners (never the site's server, never the work machine) and
 # pushes to the phone (ntfy) and mails (Resend) when a check breaks, once, then when it is fixed,
-# plus a summary every morning. What is checked: site_monitor.py. Setup: SETUP.md.
+# plus a summary every morning (phone; mailed on Mondays only). What is checked: site_monitor.py. Setup: SETUP.md.
 #
 # Lives in its own public repository (publish.sh copies it there as .github/workflows/monitor.yml):
 # runner minutes are free on a public repository, and a run every 10 minutes is about 4,300 minutes
